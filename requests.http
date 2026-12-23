@@ -1,0 +1,644 @@
+@host = http://localhost:3000
+@missingId = 00000000-0000-4000-8000-000000000000
+@futureStart = 2030-06-15T18:00:00.000Z
+@futureDay = 2030-06-15
+
+################ AUTH ################
+
+### Register user (role in body is ignored)
+# @name register
+POST {{host}}/auth/register
+Content-Type: application/json
+
+{ "email": "user{{$timestamp}}@example.com", "password": "secret123", "role": "admin" }
+
+### Register second user
+# @name register2
+POST {{host}}/auth/register
+Content-Type: application/json
+
+{ "email": "other{{$timestamp}}@example.com", "password": "secret123" }
+
+### [409] Register: email taken
+POST {{host}}/auth/register
+Content-Type: application/json
+
+{ "email": "{{register.response.body.email}}", "password": "secret123" }
+
+### [400] Register: invalid email
+POST {{host}}/auth/register
+Content-Type: application/json
+
+{ "email": "not-an-email", "password": "secret123" }
+
+### [400] Register: short password
+POST {{host}}/auth/register
+Content-Type: application/json
+
+{ "email": "short@example.com", "password": "123" }
+
+### Login admin (credentials from .env, run npm run seed first)
+# @name loginAdmin
+POST {{host}}/auth/login
+Content-Type: application/json
+
+{ "email": "{{$dotenv ADMIN_EMAIL}}", "password": "{{$dotenv ADMIN_PASSWORD}}" }
+
+###
+@adminToken = {{loginAdmin.response.body.accessToken}}
+
+###
+@adminRefresh = {{loginAdmin.response.body.refreshToken}}
+
+### Login user
+# @name login
+POST {{host}}/auth/login
+Content-Type: application/json
+
+{ "email": "{{register.response.body.email}}", "password": "secret123" }
+
+###
+@userToken = {{login.response.body.accessToken}}
+
+###
+@userRefresh = {{login.response.body.refreshToken}}
+
+### Login second user
+# @name login2
+POST {{host}}/auth/login
+Content-Type: application/json
+
+{ "email": "{{register2.response.body.email}}", "password": "secret123" }
+
+###
+@otherToken = {{login2.response.body.accessToken}}
+
+### [401] Login: wrong password
+POST {{host}}/auth/login
+Content-Type: application/json
+
+{ "email": "{{register.response.body.email}}", "password": "wrongpassword" }
+
+### [401] Login: unknown email
+POST {{host}}/auth/login
+Content-Type: application/json
+
+{ "email": "nobody@example.com", "password": "secret123" }
+
+### Me
+GET {{host}}/auth/me
+Authorization: Bearer {{userToken}}
+
+### [401] Me: no token
+GET {{host}}/auth/me
+
+### [401] Me: broken token
+GET {{host}}/auth/me
+Authorization: Bearer broken.token.value
+
+### Refresh
+# @name refresh
+POST {{host}}/auth/refresh
+Content-Type: application/json
+
+{ "refreshToken": "{{userRefresh}}" }
+
+###
+@newUserRefresh = {{refresh.response.body.refreshToken}}
+
+### [401] Refresh: token already used
+POST {{host}}/auth/refresh
+Content-Type: application/json
+
+{ "refreshToken": "{{userRefresh}}" }
+
+### [401] Refresh: unknown token
+POST {{host}}/auth/refresh
+Content-Type: application/json
+
+{ "refreshToken": "unknown" }
+
+### [401] Logout: no access token
+POST {{host}}/auth/logout
+Content-Type: application/json
+
+{ "refreshToken": "{{newUserRefresh}}" }
+
+### [401] Logout: invalid access token
+POST {{host}}/auth/logout
+Authorization: Bearer broken
+Content-Type: application/json
+
+{ "refreshToken": "{{newUserRefresh}}" }
+
+### [404] Logout: refresh token of another user
+POST {{host}}/auth/logout
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{ "refreshToken": "{{adminRefresh}}" }
+
+### [404] Logout: unknown refresh token
+POST {{host}}/auth/logout
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{ "refreshToken": "unknown" }
+
+################ FILMS ################
+
+### Create film
+# @name createFilm
+POST {{host}}/films
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "title": "Interstellar", "durationMinutes": 169, "releaseYear": 2014 }
+
+###
+@filmId = {{createFilm.response.body.id}}
+
+### Create film (second, used for deletion later)
+# @name createFilm2
+POST {{host}}/films
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "title": "Dune", "durationMinutes": 155, "releaseYear": 2021 }
+
+###
+@filmId2 = {{createFilm2.response.body.id}}
+
+### [400] Create film: missing field
+POST {{host}}/films
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "title": "No duration", "releaseYear": 2020 }
+
+### [400] Create film: wrong type
+POST {{host}}/films
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "title": "Bad", "durationMinutes": "long", "releaseYear": 2020 }
+
+### List films
+GET {{host}}/films
+
+### Get film
+GET {{host}}/films/{{filmId}}
+
+### [404] Get film: not found
+GET {{host}}/films/{{missingId}}
+
+### Update film
+PATCH {{host}}/films/{{filmId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "title": "Interstellar (IMAX)" }
+
+### [400] Update film: wrong type
+PATCH {{host}}/films/{{filmId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "durationMinutes": "abc" }
+
+### [404] Update film: not found
+PATCH {{host}}/films/{{missingId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "title": "Ghost" }
+
+################ HALLS ################
+
+### Create hall (3 rows x 5 seats)
+# @name createHall
+POST {{host}}/halls
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "name": "Hall A {{$timestamp}}", "rows": 3, "seatsPerRow": 5 }
+
+###
+@hallId = {{createHall.response.body.id}}
+
+### Create hall (second, used for deletion later)
+# @name createHall2
+POST {{host}}/halls
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "name": "Hall B {{$timestamp}}", "rows": 2, "seatsPerRow": 4 }
+
+###
+@hallId2 = {{createHall2.response.body.id}}
+
+### [409] Create hall: duplicate name
+POST {{host}}/halls
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "name": "{{createHall.response.body.name}}", "rows": 3, "seatsPerRow": 5 }
+
+### [400] Create hall: missing field
+POST {{host}}/halls
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "name": "Hall X", "rows": 3 }
+
+### [400] Create hall: wrong type
+POST {{host}}/halls
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "name": "Hall X", "rows": "three", "seatsPerRow": 5 }
+
+### [400] Create hall: not a positive integer
+POST {{host}}/halls
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "name": "Hall X", "rows": 0, "seatsPerRow": 2.5 }
+
+### List halls
+GET {{host}}/halls
+
+### Get hall with seats (15 items)
+GET {{host}}/halls/{{hallId}}
+
+### [404] Get hall: not found
+GET {{host}}/halls/{{missingId}}
+
+################ SHOWINGS ################
+
+### Create showing
+# @name createShowing
+POST {{host}}/showings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "filmId": "{{filmId}}", "hallId": "{{hallId}}", "startsAt": "{{futureStart}}", "price": 12500 }
+
+###
+@showingId = {{createShowing.response.body.id}}
+
+### Create showing (same time, other film/hall: checks sorting by id)
+POST {{host}}/showings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "filmId": "{{filmId2}}", "hallId": "{{hallId2}}", "startsAt": "{{futureStart}}", "price": 9000 }
+
+### [400] Create showing: film not found
+POST {{host}}/showings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "filmId": "{{missingId}}", "hallId": "{{hallId}}", "startsAt": "{{futureStart}}", "price": 12500 }
+
+### [400] Create showing: hall not found
+POST {{host}}/showings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "filmId": "{{filmId}}", "hallId": "{{missingId}}", "startsAt": "{{futureStart}}", "price": 12500 }
+
+### [400] Create showing: startsAt is not ISO 8601
+POST {{host}}/showings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "filmId": "{{filmId}}", "hallId": "{{hallId}}", "startsAt": "tomorrow evening", "price": 12500 }
+
+### [400] Create showing: startsAt in the past
+POST {{host}}/showings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "filmId": "{{filmId}}", "hallId": "{{hallId}}", "startsAt": "2000-01-01T10:00:00.000Z", "price": 12500 }
+
+### [400] Create showing: price is not a positive integer
+POST {{host}}/showings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "filmId": "{{filmId}}", "hallId": "{{hallId}}", "startsAt": "{{futureStart}}", "price": 125.5 }
+
+### List showings
+GET {{host}}/showings
+
+### List showings by film
+GET {{host}}/showings?filmId={{filmId}}
+
+### List showings by date
+GET {{host}}/showings?date={{futureDay}}
+
+### List showings by film and date
+GET {{host}}/showings?filmId={{filmId}}&date={{futureDay}}
+
+### [400] List showings: invalid page
+GET {{host}}/showings?page=0
+
+### [400] List showings: invalid limit
+GET {{host}}/showings?limit=101
+
+### [400] List showings: invalid sort
+GET {{host}}/showings?sort=wrong
+
+### [400] List showings: bad date format
+GET {{host}}/showings?date=15-06-2030
+
+### Get showing
+GET {{host}}/showings/{{showingId}}
+
+### [404] Get showing: not found
+GET {{host}}/showings/{{missingId}}
+
+### Seats of showing (all free)
+GET {{host}}/showings/{{showingId}}/seats
+
+### [404] Seats: showing not found
+GET {{host}}/showings/{{missingId}}/seats
+
+################ BOOKINGS ################
+
+### Book seats
+# @name createBooking
+POST {{host}}/showings/{{showingId}}/bookings
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{ "seats": [ { "row": 1, "seat": 1 }, { "row": 1, "seat": 2 } ] }
+
+###
+@bookingId = {{createBooking.response.body.id}}
+
+### [404] Book: showing not found
+POST {{host}}/showings/{{missingId}}/bookings
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{ "seats": [ { "row": 1, "seat": 1 } ] }
+
+### [400] Book: empty seats
+POST {{host}}/showings/{{showingId}}/bookings
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{ "seats": [] }
+
+### [400] Book: seat without a number
+POST {{host}}/showings/{{showingId}}/bookings
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{ "seats": [ { "row": 1 } ] }
+
+### [400] Book: duplicate seat in the request
+POST {{host}}/showings/{{showingId}}/bookings
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{ "seats": [ { "row": 2, "seat": 1 }, { "row": 2, "seat": 1 } ] }
+
+### [400] Book: row exceeds hall
+POST {{host}}/showings/{{showingId}}/bookings
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{ "seats": [ { "row": 4, "seat": 1 } ] }
+
+### [400] Book: seat exceeds hall
+POST {{host}}/showings/{{showingId}}/bookings
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{ "seats": [ { "row": 1, "seat": 6 } ] }
+
+### [400] Book: non-positive number
+POST {{host}}/showings/{{showingId}}/bookings
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{ "seats": [ { "row": 0, "seat": 1 } ] }
+
+### [409] Book: one seat already taken (row 3 seat 3 must stay free)
+POST {{host}}/showings/{{showingId}}/bookings
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{ "seats": [ { "row": 3, "seat": 3 }, { "row": 1, "seat": 2 } ] }
+
+### Seats after booking (1/1 and 1/2 booked, 3/3 still free)
+GET {{host}}/showings/{{showingId}}/seats
+
+### List all bookings
+GET {{host}}/bookings
+Authorization: Bearer {{adminToken}}
+
+### List bookings of showing
+GET {{host}}/showings/{{showingId}}/bookings
+Authorization: Bearer {{adminToken}}
+
+### [404] List bookings: showing not found
+GET {{host}}/showings/{{missingId}}/bookings
+Authorization: Bearer {{adminToken}}
+
+
+################ ACCESS CONTROL ################
+
+### [401] POST /films: no token
+POST {{host}}/films
+Content-Type: application/json
+
+{}
+
+### [403] POST /films: role user
+POST {{host}}/films
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{}
+
+### [401] PATCH /films: no token
+PATCH {{host}}/films/{{filmId}}
+Content-Type: application/json
+
+{}
+
+### [403] PATCH /films: role user
+PATCH {{host}}/films/{{filmId}}
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{}
+
+### [401] DELETE /films: no token
+DELETE {{host}}/films/{{filmId}}
+
+### [403] DELETE /films: role user
+DELETE {{host}}/films/{{filmId}}
+Authorization: Bearer {{userToken}}
+
+### [401] POST /halls: no token
+POST {{host}}/halls
+Content-Type: application/json
+
+{}
+
+### [403] POST /halls: role user
+POST {{host}}/halls
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{}
+
+### [401] DELETE /halls: no token
+DELETE {{host}}/halls/{{hallId}}
+
+### [403] DELETE /halls: role user
+DELETE {{host}}/halls/{{hallId}}
+Authorization: Bearer {{userToken}}
+
+### [401] POST /showings: no token
+POST {{host}}/showings
+Content-Type: application/json
+
+{}
+
+### [403] POST /showings: role user
+POST {{host}}/showings
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{}
+
+### [401] GET /bookings: no token
+GET {{host}}/bookings
+
+### [403] GET /bookings: role user
+GET {{host}}/bookings
+Authorization: Bearer {{userToken}}
+
+### [401] GET /showings: no token
+GET {{host}}/showings/{{showingId}}/bookings
+
+### [403] GET /showings: role user
+GET {{host}}/showings/{{showingId}}/bookings
+Authorization: Bearer {{userToken}}
+
+### Book for ownership checks
+# @name own
+POST {{host}}/showings/{{showingId}}/bookings
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{ "seats": [ { "row": 2, "seat": 2 } ] }
+
+###
+@ownId = {{own.response.body.id}}
+
+### My bookings
+GET {{host}}/bookings/my
+Authorization: Bearer {{userToken}}
+
+### [401] My bookings: no token
+GET {{host}}/bookings/my
+
+### [401] Book: no token
+POST {{host}}/showings/{{showingId}}/bookings
+Content-Type: application/json
+
+{ "seats": [ { "row": 3, "seat": 1 } ] }
+
+### [401] Cancel: no token
+DELETE {{host}}/bookings/{{ownId}}
+
+### [403] Cancel: booking of another user
+DELETE {{host}}/bookings/{{ownId}}
+Authorization: Bearer {{otherToken}}
+
+### Admin cancels any booking
+DELETE {{host}}/bookings/{{ownId}}
+Authorization: Bearer {{adminToken}}
+
+
+################ DELETION ################
+
+### [409] Delete film used by a showing
+DELETE {{host}}/films/{{filmId}}
+Authorization: Bearer {{adminToken}}
+
+### [409] Delete hall used by a showing
+DELETE {{host}}/halls/{{hallId}}
+Authorization: Bearer {{adminToken}}
+
+### Cancel booking
+DELETE {{host}}/bookings/{{bookingId}}
+Authorization: Bearer {{userToken}}
+
+### [404] Cancel booking: not found
+DELETE {{host}}/bookings/{{missingId}}
+Authorization: Bearer {{userToken}}
+
+### Seats after cancellation (all free again)
+GET {{host}}/showings/{{showingId}}/seats
+
+### Hall 3 without showings (to delete)
+# @name createHall3
+POST {{host}}/halls
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "name": "Hall C {{$timestamp}}", "rows": 1, "seatsPerRow": 1 }
+
+###
+@hallId3 = {{createHall3.response.body.id}}
+
+### Film without showings (to delete)
+# @name createFilm3
+POST {{host}}/films
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "title": "Temp film", "durationMinutes": 90, "releaseYear": 2000 }
+
+###
+@filmId3 = {{createFilm3.response.body.id}}
+
+### Delete film
+DELETE {{host}}/films/{{filmId3}}
+Authorization: Bearer {{adminToken}}
+
+### [404] Delete film: not found
+DELETE {{host}}/films/{{filmId3}}
+Authorization: Bearer {{adminToken}}
+
+### Delete hall
+DELETE {{host}}/halls/{{hallId3}}
+Authorization: Bearer {{adminToken}}
+
+### [404] Delete hall: not found
+DELETE {{host}}/halls/{{hallId3}}
+Authorization: Bearer {{adminToken}}
+
+################ LOGOUT ################
+
+### Logout
+POST {{host}}/auth/logout
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{ "refreshToken": "{{newUserRefresh}}" }
+
+### [401] Refresh after logout
+POST {{host}}/auth/refresh
+Content-Type: application/json
+
+{ "refreshToken": "{{newUserRefresh}}" }
+
